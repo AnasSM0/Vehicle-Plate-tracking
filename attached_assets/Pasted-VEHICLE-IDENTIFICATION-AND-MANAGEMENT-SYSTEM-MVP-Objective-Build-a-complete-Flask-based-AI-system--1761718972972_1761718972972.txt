@@ -1,0 +1,255 @@
+VEHICLE IDENTIFICATION AND MANAGEMENT SYSTEM MVP
+
+Objective:
+Build a complete Flask-based AI system that automatically detects vehicle number plates from a camera feed, retrieves corresponding vehicle and owner details from the excise website, classifies whether the vehicle belongs to a resident or a visitor, and stores all data in a PostgreSQL database.
+The system must include a minimal web dashboard (Flask or Streamlit) for viewing detections.
+
+🔧 TECH STACK
+
+Backend Framework: Flask (Python)
+
+Database: PostgreSQL (via SQLAlchemy ORM)
+
+Object Detection: YOLOv8 or OpenCV for plate localization
+
+OCR: Tesseract OCR or EasyOCR for text extraction
+
+Web Scraping / Integration: Requests + BeautifulSoup (to query excise website)
+
+Interface: Streamlit or Flask web dashboard for admin viewing
+
+Deployment: Local environment or Raspberry Pi (optional)
+
+📁 PROJECT STRUCTURE
+
+Create the following structure:
+
+vehicle_identification_system/
+│
+├── main.py                        # Flask entry point
+│
+├── detection/
+│   ├── detector.py                # YOLO or OpenCV number plate detection
+│   ├── ocr_reader.py              # OCR module using Tesseract or EasyOCR
+│
+├── integration/
+│   ├── excise_lookup.py           # Fetch data from excise site or API
+│
+├── database/
+│   ├── models.py                  # SQLAlchemy ORM models
+│   ├── db_setup.py                # Database connection and initialization
+│
+├── dashboard/
+│   ├── app.py                     # Streamlit or Flask admin dashboard
+│
+├── utils/
+│   ├── config.py                  # Config file for constants and settings
+│   ├── logger.py                  # Logs detection and errors
+│
+└── static/
+    ├── captured_frames/           # Stores images captured from camera
+
+⚙️ MODULE-BY-MODULE INSTRUCTIONS
+1. main.py
+
+Initialize the Flask app.
+
+Run the object detection and OCR modules on camera input (OpenCV cv2.VideoCapture).
+
+For each detected number plate:
+
+Extract the text.
+
+Check if the plate exists in the database (resident_vehicles table).
+
+If not found, call excise_lookup.py to get vehicle and owner details.
+
+Store detection, timestamp, and status in PostgreSQL.
+
+Optionally, return the latest detections as JSON for dashboard use.
+
+2. detection/detector.py
+
+Load YOLOv8 model or use Haar cascade from OpenCV to detect number plates in the frame.
+
+Function: detect_plate(image) → returns cropped plate region and coordinates.
+
+Save captured frames in static/captured_frames.
+
+3. detection/ocr_reader.py
+
+Use Tesseract or EasyOCR to extract text from the cropped plate image.
+
+Function: read_plate(image_path) → returns cleaned plate text string.
+
+4. integration/excise_lookup.py
+
+Function: get_vehicle_info(plate_number)
+
+Use requests + BeautifulSoup to send GET request to the excise website and scrape:
+
+Owner name
+
+Vehicle type/model
+
+Registration date
+
+Any available identifiers
+
+Return this data as a Python dictionary.
+
+5. database/models.py
+
+Define SQLAlchemy models for:
+
+class DetectedVehicle(Base):
+    id
+    plate_number
+    image_path
+    timestamp
+    status  # Resident / Visitor / Unknown
+
+class VehicleInfo(Base):
+    plate_number
+    owner_name
+    model
+    registration_date
+    chassis_number
+
+class ResidentVehicle(Base):
+    plate_number
+    resident_name
+    apartment_no
+
+class AccessLog(Base):
+    vehicle_id
+    entry_time
+    exit_time
+    status
+
+6. database/db_setup.py
+
+Connect Flask app to PostgreSQL using SQLAlchemy.
+
+Create all tables on startup if not present.
+
+Include helper functions for:
+
+Adding new detection entries
+
+Updating vehicle info
+
+Checking if a vehicle is resident
+
+7. dashboard/app.py
+
+Build a Streamlit or Flask web app to display:
+
+Recent detections (table format)
+
+Vehicle details (owner, registration, status)
+
+Filters for date and vehicle type
+
+Optionally provide manual lookup input for guards to search a plate number.
+
+8. utils/config.py
+
+Store constants such as:
+
+Camera source (0 or RTSP stream URL)
+
+Database URI
+
+Paths to YOLO weights and Tesseract executable
+
+9. utils/logger.py
+
+Implement logging functions for:
+
+Successful detections
+
+OCR errors
+
+Network failures during excise lookup
+
+🧩 WORKFLOW LOGIC
+
+Capture frame from camera feed.
+
+Run detector.py → detect number plate → crop image.
+
+Run ocr_reader.py → extract plate number text.
+
+Query database:
+
+If plate found in resident_vehicles, mark as Resident.
+
+If not found, call excise_lookup.py to fetch info and add to database.
+
+Save all details to PostgreSQL and captured image in /static/captured_frames/.
+
+Display all results in real time on the dashboard.
+
+🧠 FUNCTIONAL REQUIREMENTS
+
+Detect number plates with accuracy ≥ 90% under clear visibility.
+
+OCR reading accuracy ≥ 85%.
+
+Data retrieval and logging completed within 5 seconds per vehicle.
+
+Store all data persistently in PostgreSQL.
+
+Display at least last 50 detections on dashboard with timestamp and status.
+
+✅ ACCEPTANCE CRITERIA
+
+Flask app runs locally and detects license plates via camera feed.
+
+OCR correctly extracts text from plate region.
+
+PostgreSQL stores detection logs and vehicle info automatically.
+
+Resident vehicles are identified instantly via database match.
+
+Dashboard displays real-time or recent detection logs with full info.
+
+The system can operate continuously without manual intervention.
+
+🔐 OPTIONAL ENHANCEMENTS
+
+Send SMS/email notification for unrecognized vehicles.
+
+Integrate with smart gate barrier for automatic resident access.
+
+Add face recognition for dual-layer authentication.
+
+Generate weekly/monthly vehicle reports.
+
+🚀 DEPLOYMENT INSTRUCTIONS (for AI builder)
+
+Initialize Python Flask project with PostgreSQL connection.
+
+Install dependencies:
+
+pip install flask streamlit sqlalchemy psycopg2-binary opencv-python easyocr requests beautifulsoup4
+
+
+Download YOLOv8 weights or use OpenCV pre-trained plate cascade.
+
+Configure PostgreSQL credentials in utils/config.py.
+
+Run the app with python main.py.
+
+Access dashboard on localhost:8501 (for Streamlit) or localhost:5000 (for Flask).
+
+💾 OUTPUT EXPECTATION
+
+main.py running continuously, detecting and logging vehicles.
+
+PostgreSQL database populated with real entries.
+
+Dashboard accessible to view and search detection logs.
+
+Static folder containing cropped plate images for verification.
