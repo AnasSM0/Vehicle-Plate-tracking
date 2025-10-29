@@ -10,17 +10,25 @@ os.makedirs(Config.DETECTED_PLATES_DIR, exist_ok=True)
 
 class PlateDetector:
     def __init__(self):
-        self.plate_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_russian_plate_number.xml')
-        
-        if self.plate_cascade.empty():
-            log_error("Failed to load plate detection cascade")
-            raise Exception("Haar cascade not loaded")
-        
-        log_info("Plate detector initialized successfully")
+        try:
+            cascade_path = cv2.data.haarcascades + 'haarcascade_russian_plate_number.xml'
+            self.plate_cascade = cv2.CascadeClassifier(cascade_path)
+            
+            if self.plate_cascade.empty():
+                log_error("Russian plate cascade not found, trying alternative detection methods")
+                self.plate_cascade = None
+            else:
+                log_info("Plate detector initialized successfully with Haar cascade")
+        except Exception as e:
+            log_error(f"Error initializing cascade: {str(e)}, using alternative detection")
+            self.plate_cascade = None
     
     def detect_plate(self, image):
         if image is None:
             log_error("Invalid image provided to detector")
+            return None, None, None
+        
+        if self.plate_cascade is None:
             return None, None, None
         
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)

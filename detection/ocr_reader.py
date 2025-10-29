@@ -3,17 +3,20 @@ import cv2
 import re
 from utils.config import Config
 from utils.logger import log_info, log_ocr_error
-import glob
-
-tesseract_paths = glob.glob('/nix/store/*/bin/tesseract')
-if tesseract_paths:
-    pytesseract.pytesseract.tesseract_cmd = tesseract_paths[0]
-    log_info(f"Tesseract path set to: {tesseract_paths[0]}")
-else:
-    log_info("Using default Tesseract path")
+import os
 
 class OCRReader:
     def __init__(self):
+        try:
+            tesseract_path = '/nix/store/v14yhii5s8vdrlqg3kklzqa92pxdqi4c-tesseract-5.5.0/bin/tesseract'
+            if os.path.exists(tesseract_path):
+                pytesseract.pytesseract.tesseract_cmd = tesseract_path
+                log_info(f"Tesseract path set to: {tesseract_path}")
+            else:
+                log_info("Using default Tesseract path from PATH")
+        except Exception as e:
+            log_info(f"Using default Tesseract path: {str(e)}")
+        
         self.custom_config = r'--oem 3 --psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
         log_info("OCR Reader initialized")
     

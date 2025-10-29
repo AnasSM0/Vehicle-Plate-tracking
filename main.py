@@ -209,15 +209,23 @@ def initialize_system():
         log_info("Initializing vehicle identification system...")
         
         init_db()
+        log_info("Database initialized")
         
         detector = PlateDetector()
+        log_info("Detector initialized")
+        
         ocr_reader = OCRReader()
+        log_info("OCR reader initialized")
+        
         excise_lookup = ExciseLookup()
+        log_info("Excise lookup initialized")
         
         log_info("System initialized successfully")
         
     except Exception as e:
         log_error(f"Failed to initialize system: {str(e)}")
+        import traceback
+        log_error(traceback.format_exc())
         raise
 
 if __name__ == '__main__':
