@@ -3,6 +3,7 @@ from bs4 import BeautifulSoup
 from utils.config import Config
 from utils.logger import log_info, log_network_failure
 import time
+from datetime import datetime, timedelta
 
 class ExciseLookup:
     def __init__(self):
@@ -11,10 +12,21 @@ class ExciseLookup:
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
         })
-        log_info("Excise lookup service initialized")
+        self.cache = {}
+        self.cache_duration = timedelta(hours=24)
+        log_info("Excise lookup service initialized with caching")
     
     def get_vehicle_info(self, plate_number):
         try:
+            if plate_number in self.cache:
+                cached_data, cached_time = self.cache[plate_number]
+                if datetime.now() - cached_time < self.cache_duration:
+                    log_info(f"Returning cached data for {plate_number}")
+                    return cached_data
+                else:
+                    log_info(f"Cache expired for {plate_number}, fetching fresh data")
+                    del self.cache[plate_number]
+            
             log_info(f"Attempting to fetch vehicle info for: {plate_number}")
             
             params = {
@@ -29,14 +41,24 @@ class ExciseLookup:
             )
             
             if response.status_code == 200:
-                return self._parse_response(response.text, plate_number)
+                data = self._parse_response(response.text, plate_number)
+                self.cache[plate_number] = (data, datetime.now())
+                return data
             else:
                 log_network_failure(
                     f"HTTP {response.status_code} from excise website",
                     plate_number
                 )
-                return self._get_mock_data(plate_number)
+                data = self._get_mock_data(plate_number)
+                self.cache[plate_number] = (data, datetime.now())
+                return data
                 
+        except requests.exceptions.Timeout:
+            log_network_failure(f"Request timeout for {plate_number}", plate_number)
+            return self._get_mock_data(plate_number)
+        except requests.exceptions.ConnectionError:
+            log_network_failure(f"Connection error for {plate_number}", plate_number)
+            return self._get_mock_data(plate_number)
         except requests.exceptions.RequestException as e:
             log_network_failure(f"Network error: {str(e)}", plate_number)
             return self._get_mock_data(plate_number)

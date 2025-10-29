@@ -1,7 +1,9 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from datetime import datetime
+from werkzeug.security import generate_password_hash, check_password_hash
+from flask_login import UserMixin
 
 Base = declarative_base()
 
@@ -88,5 +90,65 @@ class AccessLog(Base):
             'vehicle_id': self.vehicle_id,
             'entry_time': self.entry_time.isoformat() if self.entry_time else None,
             'exit_time': self.exit_time.isoformat() if self.exit_time else None,
+            'status': self.status
+        }
+
+class User(UserMixin, Base):
+    __tablename__ = 'users'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(50), unique=True, nullable=False, index=True)
+    email = Column(String(100), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(20), nullable=False, default='security_guard')
+    phone = Column(String(20))
+    sms_notifications = Column(Boolean, default=False)
+    email_notifications = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    is_active = Column(Boolean, default=True)
+    
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+    
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+    
+    def __repr__(self):
+        return f"<User(username='{self.username}', role='{self.role}')>"
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'username': self.username,
+            'email': self.email,
+            'role': self.role,
+            'phone': self.phone,
+            'sms_notifications': self.sms_notifications,
+            'email_notifications': self.email_notifications,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'is_active': self.is_active
+        }
+
+class AlertLog(Base):
+    __tablename__ = 'alert_logs'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    detection_id = Column(Integer, ForeignKey('detected_vehicles.id'))
+    alert_type = Column(String(20), nullable=False)
+    recipient = Column(String(100), nullable=False)
+    message = Column(String(500))
+    sent_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    status = Column(String(20), nullable=False)
+    
+    detection = relationship('DetectedVehicle')
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'detection_id': self.detection_id,
+            'alert_type': self.alert_type,
+            'recipient': self.recipient,
+            'message': self.message,
+            'sent_at': self.sent_at.isoformat() if self.sent_at else None,
             'status': self.status
         }

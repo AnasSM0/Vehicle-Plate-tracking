@@ -5,7 +5,7 @@ integrations = ["python_database:1.0.0", "web_scraper:1.0.0"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["freetype", "hdf5", "lcms2", "libimagequant", "libjpeg", "libtiff", "libwebp", "libxcrypt", "openjpeg", "tcl", "tesseract", "tk", "zlib"]
+packages = ["freetype", "hdf5", "lcms2", "libimagequant", "libjpeg", "libtiff", "libwebp", "libxcrypt", "openjpeg", "tcl", "tesseract", "tk", "zlib", "libglvnd", "mesa"]
 
 [workflows]
 runButton = "Project"
@@ -36,5 +36,5 @@ localPort = 5000
 externalPort = 80
 
 [[ports]]
-localPort = 39665
+localPort = 38293
 externalPort = 3000

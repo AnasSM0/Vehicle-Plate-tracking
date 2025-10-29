@@ -1,24 +1,37 @@
-from flask import Flask, jsonify, request, render_template, send_from_directory
+from flask import Flask, jsonify, request, render_template, send_from_directory, redirect, url_for, flash
 from flask_cors import CORS
+from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 import cv2
 import threading
 import time
 from datetime import datetime
+from functools import wraps
 
 from database.db_setup import (
     init_db, add_detection, add_vehicle_info, 
     is_resident_vehicle, get_recent_detections,
     get_vehicle_info, search_detections, add_resident_vehicle
 )
+from database.auth_helpers import create_user, get_user_by_username, get_user_by_id
+from database.models import User
 from detection.detector import PlateDetector
 from detection.ocr_reader import OCRReader
 from integration.excise_lookup import ExciseLookup
 from utils.config import Config
 from utils.logger import log_info, log_error, log_warning
+from utils.notifications import init_twilio, send_visitor_alert, send_unknown_alert
 
 app = Flask(__name__)
 CORS(app)
 app.config['SECRET_KEY'] = Config.SECRET_KEY
+
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'login'
+
+@login_manager.user_loader
+def load_user(user_id):
+    return get_user_by_id(int(user_id))
 
 detector = None
 ocr_reader = None
@@ -26,9 +39,75 @@ excise_lookup = None
 detection_thread = None
 is_running = False
 
+def role_required(*roles):
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if not current_user.is_authenticated:
+                return jsonify({'success': False, 'error': 'Authentication required'}), 401
+            if current_user.role not in roles:
+                return jsonify({'success': False, 'error': 'Insufficient permissions'}), 403
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+    
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        
+        user = get_user_by_username(username)
+        
+        if user and user.check_password(password):
+            if not user.is_active:
+                return render_template('login.html', error='Account is disabled')
+            
+            login_user(user)
+            log_info(f"User logged in: {username}")
+            return redirect(url_for('index'))
+        else:
+            return render_template('login.html', error='Invalid username or password')
+    
+    return render_template('login.html')
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+    
+    if request.method == 'POST':
+        username = request.form.get('username')
+        email = request.form.get('email')
+        password = request.form.get('password')
+        phone = request.form.get('phone')
+        
+        if len(password) < 6:
+            return render_template('register.html', error='Password must be at least 6 characters')
+        
+        user_id = create_user(username, email, password, 'security_guard', phone)
+        
+        if user_id:
+            log_info(f"New user registered: {username} (security_guard)")
+            return redirect(url_for('login', message='Registration successful! Please login.'))
+        else:
+            return render_template('register.html', error='Username or email already exists')
+    
+    return render_template('register.html')
+
+@app.route('/logout')
+@login_required
+def logout():
+    logout_user()
+    return redirect(url_for('login'))
+
 @app.route('/')
+@login_required
 def index():
-    return render_template('dashboard.html')
+    return render_template('dashboard.html', user=current_user)
 
 @app.route('/api/detections', methods=['GET'])
 def get_detections():
@@ -65,6 +144,8 @@ def get_vehicle(plate_number):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 @app.route('/api/resident/add', methods=['POST'])
+@login_required
+@role_required('admin', 'security_guard')
 def add_resident():
     try:
         data = request.json
@@ -109,11 +190,14 @@ def process_detected_plate(plate_image_path, plate_number):
             status = "Resident"
             log_info(f"Resident vehicle detected: {plate_number}")
         else:
-            status = "Visitor"
-            log_info(f"Visitor vehicle detected: {plate_number}")
-            
             existing_info = get_vehicle_info(plate_number)
-            if not existing_info:
+            if existing_info:
+                status = "Visitor"
+                log_info(f"Visitor vehicle detected: {plate_number}")
+            else:
+                status = "Unknown"
+                log_info(f"Unknown vehicle detected: {plate_number}")
+                
                 vehicle_data = excise_lookup.get_vehicle_info(plate_number)
                 if vehicle_data:
                     add_vehicle_info(
@@ -125,6 +209,16 @@ def process_detected_plate(plate_image_path, plate_number):
                     )
         
         detection_id = add_detection(plate_number, status, plate_image_path)
+        
+        if detection_id and status in ['Visitor', 'Unknown']:
+            try:
+                if status == 'Unknown':
+                    send_unknown_alert(plate_number, detection_id)
+                else:
+                    send_visitor_alert(plate_number, detection_id)
+            except Exception as alert_error:
+                log_error(f"Error sending alert: {str(alert_error)}")
+        
         return detection_id
         
     except Exception as e:
@@ -178,6 +272,8 @@ def detection_loop():
     log_info("Detection loop stopped")
 
 @app.route('/api/start_detection', methods=['POST'])
+@login_required
+@role_required('admin', 'security_guard')
 def start_detection():
     global detection_thread, is_running
     
@@ -192,6 +288,8 @@ def start_detection():
     return jsonify({'success': True, 'message': 'Detection started'})
 
 @app.route('/api/stop_detection', methods=['POST'])
+@login_required
+@role_required('admin', 'security_guard')
 def stop_detection():
     global is_running
     
@@ -219,6 +317,9 @@ def initialize_system():
         
         excise_lookup = ExciseLookup()
         log_info("Excise lookup initialized")
+        
+        init_twilio()
+        log_info("Notification system initialized")
         
         log_info("System initialized successfully")
         
